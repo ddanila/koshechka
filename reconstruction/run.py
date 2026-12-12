@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -13,6 +14,13 @@ from kitty.render import render
 from kitty.presets import PRESETS, DEFAULT_PRESET, model_for
 
 ROOT = Path(__file__).resolve().parent
+
+
+def finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f'non-finite model value: {value}')
+    return number
 
 
 def main():
@@ -29,16 +37,25 @@ def main():
     parser.add_argument('--model',type=Path,help='JSON model parameters, replacing the default model')
     parser.add_argument('--output',type=Path,default=ROOT/'output')
     args = parser.parse_args()
-    if args.duration<=0 or args.duration>120 or args.fps<=0 or args.fps>120 or args.dt<=0 or args.dt>.02:
+    if not (0 < args.duration <= 120 and 1 <= args.fps <= 120 and 0 < args.dt <= .02):
         parser.error('Use 0 < duration <= 120, 1 <= fps <= 120 and 0 < dt <= .02')
-    model = json.loads(args.model.read_text()) if args.model else model_for(args.preset)
+    if args.model:
+        try:
+            model = json.loads(args.model.read_text(), parse_float=finite_float,
+                               parse_constant=finite_float)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+    else:
+        model = model_for(args.preset)
     if model['shoulder_height'] != .75:
         parser.error('shoulder_height must match the published controller constant 0.75')
-    if len(model['leg_lengths']) != 3 or min(model['leg_lengths']) <= 0 or sum(model['leg_lengths']) <= .75:
+    lengths = model['leg_lengths']
+    if (len(lengths) != 3 or not all(type(x) in (float, int) and x > 0 for x in lengths)
+            or not .75 < sum(lengths) < math.inf):
         parser.error('Use three positive leg lengths with a total greater than shoulder height')
     out = args.output;out.mkdir(parents=True,exist_ok=True)
     frames,traces,diagnostics = simulate(args.duration,args.fps,args.dt,not args.cruise,
-                                       not args.literal,not args.no_coupling,sum(model['leg_lengths']))
+                                       not args.literal,not args.no_coupling,sum(lengths))
     animation=[]; max_error=0.
     for frame in frames:
         tree,error = cat(frame,model,not args.no_head_turn)
@@ -66,7 +83,9 @@ def main():
     sheet=Image.new('RGB',(384*2,240*5),'white')
     for i,im in enumerate(samples):sheet.paste(im,(i%2*384,i//2*240))
     sheet.save(out/'contact-sheet.jpg',quality=92)
-    render(animation[24 if len(animation)>24 else 0]['solids'],angle=model['view_yaw_degrees']).save(out/'preview.png')
+    # Use the one-second pose, or the final frame for a shorter run.
+    preview = animation[min(args.fps, len(animation) - 1)]
+    render(preview['solids'],angle=model['view_yaw_degrees']).save(out/'preview.png')
     # A compact animated preview; the full motion lives in MP4 and the viewer.
     gif=[render(f['solids'],angle=model['view_yaw_degrees']).resize((480,300)) for f in animation[::max(1,args.fps//8)]]
     gif[0].save(out/'kitty.gif',save_all=True,append_images=gif[1:],duration=1000*max(1,args.fps//8)/args.fps,loop=0)

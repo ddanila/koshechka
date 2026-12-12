@@ -1,9 +1,12 @@
 """Exporter and boundary checks independent of the recorded default run."""
+import json
 import math
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
+from PIL import Image
 from kitty.core import initial_legs, phase_fit, phase_errors, select, derivative, H
 from kitty.experiment import simulate
 from kitty.geometry import cat, leaves
@@ -56,6 +59,30 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(leg.branch, 3)  # Existing repaired equality order.
         select(leg, 13., 0., repaired=False)
         self.assertEqual(leg.branch, 4)
+
+    def test_preview_uses_one_second_or_last_frame(self):
+        script = Path(__file__).resolve().parents[1] / 'run.py'
+        for duration, index in [('1.5', 2), ('0.5', 1)]:
+            with self.subTest(duration=duration), tempfile.TemporaryDirectory() as folder:
+                subprocess.run([sys.executable, script, '--fps', '2', '--duration', duration,
+                                '--no-video', '--output', folder], check=True, capture_output=True)
+                output = Path(folder)
+                js = (output / 'animation.js').read_text()
+                data = json.loads(js.split('=', 1)[1].strip().rstrip(';'))
+                expected = render(data['frames'][index]['solids'],
+                                  angle=data['model']['view_yaw_degrees'])
+                with Image.open(output / 'preview.png') as preview:
+                    self.assertEqual(preview.tobytes(), expected.tobytes())
+
+    def test_nonfinite_time_rejected_before_export(self):
+        script = Path(__file__).resolve().parents[1] / 'run.py'
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / 'output'
+            for option in ('--duration', '--dt'):
+                result = subprocess.run([sys.executable, script, option, 'nan',
+                                         '--no-video', '--output', output], capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(output.exists())
 
     def test_stream_matches_exporter(self):
         root = Path(__file__).resolve().parents[1]
