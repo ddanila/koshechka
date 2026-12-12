@@ -12,7 +12,10 @@
   const pattern=ctx.createPattern(tile,'repeat');
   const edges=[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
   let playing=true,time=0,last=performance.now(),lastIndex=-1,dirty=true;
-  $('time').max=data.duration;$('time').step=1/data.fps;
+  // Requested duration can fall between samples. Show each frame for one tick.
+  const lastFrameTime=data.frames.at(-1).t;
+  const loopDuration=lastFrameTime+1/data.fps;
+  $('time').max=lastFrameTime;$('time').step=1/data.fps;
   $('angle').value=data.model.view_yaw_degrees;$('angleValue').textContent=Number($('angle').value).toFixed(1)+'°';
   function hull(points){
     const ps=[...points].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
@@ -69,8 +72,8 @@
   for(const id of ['angle','mode','follow'])$(id).addEventListener('input',()=>{dirty=true;$('angleValue').textContent=Number($('angle').value).toFixed(1)+'°';});
   document.addEventListener('keydown',e=>{if(e.target!==document.body)return; if(e.code==='Space'){e.preventDefault();toggle();} if(e.code==='ArrowLeft'||e.code==='ArrowRight'){e.preventDefault();seek(currentIndex()+(e.code==='ArrowRight'?1:-1));}});
   function tick(now){
-    if(playing)time=(time+Math.max(0,Math.min(.1,(now-last)/1000))*Number($('rate').value))%(data.duration+1/data.fps);
-    last=now;const index=Math.max(0,Math.min(data.frames.length-1,Math.floor(time*data.fps+1e-9)));
+    if(playing)time=(time+Math.max(0,Math.min(.1,(now-last)/1000))*Number($('rate').value))%loopDuration;
+    last=now;const index=currentIndex();
     if(dirty||index!==lastIndex){draw(index);dirty=false;lastIndex=index;}
     requestAnimationFrame(tick);
   }

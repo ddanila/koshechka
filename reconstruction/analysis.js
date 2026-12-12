@@ -67,13 +67,14 @@ window.KittyAnalysis = (() => {
     detail.textContent='Select a marker for its integration time; navigation uses the first following sample.';
     const order=['right_rear','right_front','left_rear','left_front'];
     const selected=document.getElementById('leg').value;
+    const lastFrameTime=data.frames.at(-1).t;
     for(const event of data.events){
       const i=order.indexOf(event.leg);
       if(selected!=='all'&&selected!==String(i))continue;
       const button=document.createElement('button');
       const label=`${labels[i]}: ${event.kind} at ${event.t.toFixed(6)} s`;
       button.type='button';button.title=label;button.setAttribute('aria-label',label);
-      button.style.left=(100*event.t/data.duration)+'%';button.style.background=colors[i];
+      button.style.left=(lastFrameTime ? 100*event.t/lastFrameTime : 0)+'%';button.style.background=colors[i];
       button.addEventListener('click',()=>{seek(event.frame);detail.textContent=label;});
       host.append(button);
     }
